@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC Launcher</title>
+<style>
+*{box-sizing:border-box;margin:0}
+:root{color-scheme:dark}
+body{background:#0b0b0c;color:#fff;font-family:system-ui,Roboto,sans-serif;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;max-width:520px;margin:auto}
+header{padding:22px 18px 14px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:24px;letter-spacing:-.02em}
+button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#clear{background:none;color:#b9b9bf;padding:12px 0 12px 12px;font-size:15px}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 18px 18px}
+.app{background:#1a1a1d;border-radius:16px;min-height:128px;padding:10px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:14px;color:#c9c9ce;transition:background .15s}
+.app svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.app[aria-pressed=true]{background:#d3121f;color:#fff;font-weight:600}
+footer{position:sticky;bottom:0;margin-top:auto;background:#0b0b0c;padding:12px 18px calc(18px + env(safe-area-inset-bottom));display:grid;gap:10px}
+.go{border-radius:14px;min-height:54px;font-size:17px;font-weight:650}
+#debrief{background:#fff;color:#0b0b0c}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#plain{background:#2a2a2f}
+#connect{display:flex;align-items:center;justify-content:center;color:#fff;text-decoration:none;border:1.5px solid #55555c}
+a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.go:disabled{opacity:.45}
+#msg{min-height:22px;text-align:center;font-size:15px;color:#d5d5da}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#setup{padding:0 18px;display:grid;gap:12px}
+#setup p{color:#c9c9ce;line-height:1.45}
+#setup input{font:inherit;width:100%;background:#1a1a1d;color:#fff;border:1.5px solid #55555c;border-radius:12px;padding:14px}
+#setup button{background:#fff;color:#0b0b0c}
+#oops{color:#ff9aa0!important}
+[hidden]{display:none!important}
+</style>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b0b0c">
+</head>
+<body>
+<header><h1>Open on my PC</h1><button id="clear">Clear</button></header>
+<form id="setup" hidden>
+<p>Paste your full private link, the one with <b>/exec?k=</b> in it. It's saved on this phone only.</p>
+<input id="link" type="password" autocomplete="off" aria-label="Private link">
+<button class="go">Save</button>
+<p id="oops" role="alert"></p>
+</form>
+<main id="grid"></main>
+<footer id="foot">
+<p id="msg" role="status"></p>
+<button class="go" id="debrief">Launch with debrief</button>
+<div class="two"><button class="go" id="plain">Launch</button>
+<a class="go" id="connect" href="https://remotedesktop.google.com/access" target="_blank" rel="noopener">Connect</a></div>
+</footer>
+<script>
+// To add an app: copy a line, change the id (lowercase letters only) and the name.
+var APPS = [
+ ['quo','Quo','<path d="M6 3h3l2 5-3 2a12 12 0 0 0 6 6l2-3 5 2v3a3 3 0 0 1-3 3C10 21 3 14 3 6a3 3 0 0 1 3-3z"/>'],
+ ['claude','Claude','<path d="M4 4h16v12H10l-5 4v-4H4zM8 9h8M8 12h5"/>'],
+ ['chrome','Chrome','<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c6 6 6 12 0 18M12 3c-6 6-6 12 0 18"/>'],
+ ['premiere','Premiere','<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 12h4M17 12h4"/>'],
+ ['calendar','Google Calendar','<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 15h3"/>'],
+ ['asana','Asana','<path d="m4 6 1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M12 6h8M12 12h8M12 18h8"/>']
+];
+var picked = {}, touched = false, watch = 0;
+var LINK = /^(https:\/\/script\.google\.com\/(?:a\/macros\/[^\/?#]+|macros)\/s\/[\w-]+\/exec)\?k=([0-9a-f]{64})$/;
+var app = null;
+try { app = (localStorage.getItem('pclauncher') || '').match(LINK); } catch (e) {}
+function $(id){return document.getElementById(id)}
+function say(t){$('msg').textContent=t}
+function call(fn,args,ok,bad){
+  // "omit" leaves your Google accounts out of it, so Google can't pick the wrong one.
+  fetch(app[1],{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain'},body:JSON.stringify({k:app[2],fn:fn,args:args})})
+    .then(function(r){return r.json()})
+    .then(function(j){if(!j.ok)throw new Error(j.error);ok(j.value)})
+    .catch(function(e){if(e.message==='key')forget('That link has the wrong ending. Paste it again.');else bad()});
+}
+function show(){
+  $('setup').hidden=!!app;$('grid').hidden=$('foot').hidden=$('clear').hidden=!app;
+}
+function forget(why){
+  try{localStorage.removeItem('pclauncher')}catch(e){}
+  app=null;watch++;busy(false);show();$('oops').textContent=why||'';
+}
+$('setup').onsubmit=function(e){
+  e.preventDefault();
+  var t=$('link').value.replace(/\s/g,''),m=t.match(LINK);
+  if(!m){$('oops').textContent="That doesn't look right. It should start with https://script.google.com and have /exec?k= in it.";return}
+  try{localStorage.setItem('pclauncher',t)}catch(err){}
+  app=m;$('link').value='';$('oops').textContent='';show();load();
+};
+function draw(){
+  document.querySelectorAll('.app').forEach(function(b){b.setAttribute('aria-pressed',!!picked[b.dataset.id])});
+}
+function count(){
+  var n=Object.keys(picked).length;
+  say(n?n+(n===1?' app':' apps')+' picked':'No apps picked. This just turns the PC on.');
+}
+APPS.forEach(function(a){
+  var b=document.createElement('button');
+  b.className='app';b.dataset.id=a[0];
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+a[2]+'</svg>';
+  b.appendChild(document.createTextNode(a[1]));
+  b.onclick=function(){touched=true;if(picked[a[0]])delete picked[a[0]];else picked[a[0]]=1;draw();count()};
+  $('grid').appendChild(b);
+});
+draw();count();
+$('clear').onclick=function(){touched=true;picked={};draw();count()};
+function load(){
+  touched=false;
+  call('getLast',[],function(l){
+    if(touched)return;
+    l.forEach(function(x){if(APPS.some(function(a){return a[0]===x}))picked[x]=1});
+    draw();count();
+  },function(){say("Can't reach your Google script. Check your connection, or deploy a new version.")});
+}
+function busy(b){$('plain').disabled=$('debrief').disabled=b}
+function go(debrief){
+  busy(true);say('Sending...');
+  var mine=++watch;
+  call('launch',[Object.keys(picked),debrief],function(id){
+    busy(false);say('Sent. Waiting for the board...');
+    check(id,mine,Date.now());
+  },function(){busy(false);say("That didn't send. Check your connection and try again.")});
+}
+function check(id,mine,start){
+  if(mine!==watch)return;
+  setTimeout(function(){
+    if(mine!==watch)return;
+    call('getStatus',[id],function(s){
+      if(mine!==watch||s.replaced)return;
+      if(s.opened)return say('Signed in and opening your apps. Tap Connect to see it.');
+      if(s.woke)say('Wake signal sent. Give it a minute, then tap Connect.');
+      else if(Date.now()-start>45000)say("The board hasn't answered. Check that it's plugged in.");
+      if(Date.now()-start<300000)check(id,mine,start);
+    },function(){if(Date.now()-start<300000)check(id,mine,start)});
+  },4000);
+}
+$('plain').onclick=function(){go(false)};
+$('debrief').onclick=function(){go(true)};
+show();
+if(app)load();
+</script>
+</body>
+</html>
